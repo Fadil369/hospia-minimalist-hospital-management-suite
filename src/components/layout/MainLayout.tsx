@@ -7,13 +7,14 @@ import { Sheet, SheetContent, SheetTrigger } from '@/components/ui/sheet';
 import { Menu } from 'lucide-react';
 import { useTheme } from '@/hooks/use-theme';
 import { cn } from '@/lib/utils';
-const navLinks = [
-  { name: 'Dashboard', path: '/' },
-  { name: 'Patients', path: '/patients' },
-  { name: 'Appointments', path: '/appointments' },
-  { name: 'Staff', path: '/staff' },
-  { name: 'Inventory', path: '/inventory' },
-  { name: 'Billing', path: '/billing' },
+import { RoleToggle, useRole } from '@/components/RoleToggle';
+const allNavLinks = [
+  { name: 'Dashboard', path: '/', roles: ['Clinician', 'Admin'] },
+  { name: 'Patients', path: '/patients', roles: ['Clinician', 'Admin'] },
+  { name: 'Appointments', path: '/appointments', roles: ['Clinician', 'Admin'] },
+  { name: 'Staff', path: '/staff', roles: ['Admin'] },
+  { name: 'Inventory', path: '/inventory', roles: ['Admin'] },
+  { name: 'Billing', path: '/billing', roles: ['Admin'] },
 ];
 const NavItem = ({ to, children }: { to: string; children: React.ReactNode }) => {
   const location = useLocation();
@@ -32,6 +33,8 @@ const NavItem = ({ to, children }: { to: string; children: React.ReactNode }) =>
 };
 export function MainLayout({ children }: { children: React.ReactNode }) {
   const { isDark, toggleTheme } = useTheme();
+  const { role } = useRole();
+  const navLinks = allNavLinks.filter(link => link.roles.includes(role || 'Clinician'));
   return (
     <div className="min-h-screen flex flex-col bg-background">
       <header className="sticky top-0 z-50 w-full border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
@@ -51,6 +54,7 @@ export function MainLayout({ children }: { children: React.ReactNode }) {
                 <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
                 <Input type="search" placeholder="Search..." className="pl-8 sm:w-[300px] md:w-[200px] lg:w-[300px]" />
               </div>
+              <RoleToggle />
               <Button variant="ghost" size="icon" onClick={toggleTheme} aria-label="Toggle theme">
                 <Sun className="h-[1.2rem] w-[1.2rem] rotate-0 scale-100 transition-all dark:-rotate-90 dark:scale-0" />
                 <Moon className="absolute h-[1.2rem] w-[1.2rem] rotate-90 scale-0 transition-all dark:rotate-0 dark:scale-100" />

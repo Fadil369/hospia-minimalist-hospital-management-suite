@@ -14,6 +14,7 @@ export interface Patient {
     email: string;
   };
   address: string;
+  notes?: string; // Optional field for clinical notes
   createdAt: number; // epoch millis
 }
 export interface Appointment {

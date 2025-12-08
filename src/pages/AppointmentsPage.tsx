@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Plus, Search, CheckCircle, XCircle } from 'lucide-react';
+import { Plus, Search, CheckCircle, XCircle, Bell } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger, SheetFooter, SheetClose } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -14,6 +14,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { toast } from 'sonner';
 import { format, startOfToday, parseISO, startOfDay, endOfDay } from 'date-fns';
 import { useDebounce } from 'react-use';
+import { motion } from 'framer-motion';
 function AddAppointmentSheet() {
   const [isOpen, setIsOpen] = useState(false);
   const queryClient = useQueryClient();
@@ -37,7 +38,6 @@ function AddAppointmentSheet() {
         method: 'POST',
         body: JSON.stringify({ staffId: selectedStaffId, start, end }),
       });
-      // For simplicity, we check if the day has any availability. A real app would check the specific slot.
       const isSlotAvailable = res.slots.includes(date.getTime());
       setAvailability({ available: isSlotAvailable });
     } catch (error) {
@@ -141,12 +141,26 @@ export function AppointmentsPage() {
   const { data: staffData } = useQuery<{ items: Staff[] }>({ queryKey: ['staff'], queryFn: () => api('/api/staff') });
   const patientsMap = useMemo(() => new Map(patientsData?.items.map(p => [p.id, p.name])), [patientsData]);
   const staffMap = useMemo(() => new Map(staffData?.items.map(s => [s.id, s.name])), [staffData]);
+  useEffect(() => {
+    const sentReminders = new Set(JSON.parse(sessionStorage.getItem('sentReminders') || '[]'));
+    api<Appointment[]>('/api/appointments/reminders').then(reminders => {
+      reminders.forEach(appt => {
+        if (!sentReminders.has(appt.id)) {
+          toast.info(`Reminder: ${patientsMap.get(appt.patientId)} has an appointment at ${format(new Date(appt.ts), 'p')}.`, {
+            icon: <Bell className="w-4 h-4" />,
+          });
+          sentReminders.add(appt.id);
+        }
+      });
+      sessionStorage.setItem('sentReminders', JSON.stringify(Array.from(sentReminders)));
+    });
+  }, [patientsMap]);
   const filteredAppointments = useMemo(() => {
     if (!data) return [];
     return data.items.filter(appt => {
       const patientName = patientsMap.get(appt.patientId) || '';
       const staffName = staffMap.get(appt.staffId) || '';
-      return patientName.toLowerCase().includes(searchTerm.toLowerCase()) || staffName.toLowerCase().includes(searchTerm.toLowerCase());
+      return patientName.toLowerCase().includes(searchTerm.toLowerCase()) || staffName.toLowerCase().includes(searchTerm.toLowerCase()) || appt.notes.toLowerCase().includes(searchTerm.toLowerCase());
     });
   }, [data, searchTerm, patientsMap, staffMap]);
   const groupedAppointments = useMemo(() => {
@@ -159,6 +173,8 @@ export function AppointmentsPage() {
         return acc;
       }, {} as Record<string, Appointment[]>);
   }, [filteredAppointments]);
+  const containerVariants = { hidden: { opacity: 0 }, show: { opacity: 1, transition: { staggerChildren: 0.1 } } };
+  const itemVariants = { hidden: { y: 20, opacity: 0 }, show: { y: 0, opacity: 1 } };
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
       <div className="py-8 md:py-10 lg:py-12">
@@ -168,7 +184,7 @@ export function AppointmentsPage() {
         </header>
         <div className="relative mb-6">
           <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-          <Input type="search" placeholder="Search by patient or staff name..." className="pl-8 w-full" value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} />
+          <Input type="search" placeholder="Search by patient, staff, or notes..." className="pl-8 w-full" value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} />
         </div>
         <div className="space-y-8">
           {isLoading ? (
@@ -177,13 +193,15 @@ export function AppointmentsPage() {
             ))
           ) : Object.keys(groupedAppointments).length > 0 ? (
             Object.entries(groupedAppointments).map(([date, appointments]) => (
-              <div key={date}>
+              <motion.div key={date} variants={containerVariants} initial="hidden" animate="show">
                 <h2 className="text-xl font-semibold mb-4">
                   {format(parseISO(date), 'eeee, MMMM d')}
                   {format(parseISO(date), 'yyyy-MM-dd') === format(startOfToday(), 'yyyy-MM-dd') && (<span className="text-sm font-normal text-primary ml-2">Today</span>)}
                 </h2>
-                <div className="space-y-3">{appointments.map(appt => <AppointmentCard key={appt.id} appointment={appt} />)}</div>
-              </div>
+                <motion.div className="space-y-3" variants={containerVariants}>
+                  {appointments.map(appt => <motion.div key={appt.id} variants={itemVariants}><AppointmentCard appointment={appt} /></motion.div>)}
+                </motion.div>
+              </motion.div>
             ))
           ) : (
             <div className="text-center py-12"><p className="text-muted-foreground">No appointments found.</p></div>

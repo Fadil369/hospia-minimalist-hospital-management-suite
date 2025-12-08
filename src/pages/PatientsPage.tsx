@@ -1,24 +1,55 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { PlusCircle, Search, User, Mail, Phone, MapPin, Calendar, VenetianMask, FileText } from 'lucide-react';
+import { PlusCircle, Search, User, Mail, Phone, MapPin, Calendar, VenetianMask, FileText, Save, Briefcase } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger, SheetFooter, SheetClose } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
 import { api } from '@/lib/api-client';
-import type { Patient } from '@shared/types';
+import type { Patient, Appointment, Staff } from '@shared/types';
 import { PatientCard } from '@/components/PatientCard';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { toast } from 'sonner';
 import { format } from 'date-fns';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Textarea } from '@/components/ui/textarea';
+import { Badge } from '@/components/ui/badge';
 function PatientDetailPanel({ patientId }: { patientId: string | null }) {
+  const queryClient = useQueryClient();
   const { data: patient, isLoading } = useQuery<Patient>({
     queryKey: ['patient', patientId],
     queryFn: () => api(`/api/patients/${patientId}`),
     enabled: !!patientId,
   });
+  const { data: appointments } = useQuery<{ items: Appointment[] }>({
+    queryKey: ['appointments'],
+    queryFn: () => api('/api/appointments'),
+  });
+  const { data: staffData } = useQuery<{ items: Staff[] }>({
+    queryKey: ['staff'],
+    queryFn: () => api('/api/staff'),
+  });
+  const staffMap = useMemo(() => new Map(staffData?.items.map(s => [s.id, s.name])), [staffData]);
+  const patientVisits = useMemo(() => {
+    return appointments?.items.filter(a => a.patientId === patientId).sort((a, b) => b.ts - a.ts) ?? [];
+  }, [appointments, patientId]);
+  const [notes, setNotes] = useState(patient?.notes || '');
+  useEffect(() => {
+    setNotes(patient?.notes || '');
+  }, [patient]);
+  const notesMutation = useMutation({
+    mutationFn: (updatedNotes: string) => api(`/api/patients/${patientId}`, { method: 'PATCH', body: JSON.stringify({ notes: updatedNotes }) }),
+    onSuccess: (updatedPatient: Patient) => {
+      queryClient.setQueryData(['patient', patientId], updatedPatient);
+      queryClient.invalidateQueries({ queryKey: ['patients'] });
+      toast.success('Patient notes updated.');
+    },
+    onError: (error) => toast.error(`Failed to update notes: ${error.message}`),
+  });
+  const handleSaveNotes = () => {
+    if (patientId) notesMutation.mutate(notes);
+  };
   if (!patientId) {
     return (
       <div className="hidden lg:flex flex-col items-center justify-center h-full bg-muted/30 rounded-lg p-6">
@@ -44,14 +75,19 @@ function PatientDetailPanel({ patientId }: { patientId: string | null }) {
         <div className="flex items-center gap-3"><Calendar className="w-4 h-4 text-muted-foreground" /> <span>Born on {format(new Date(patient.dob), 'MMMM d, yyyy')}</span></div>
         <div className="flex items-center gap-3"><VenetianMask className="w-4 h-4 text-muted-foreground" /> <span>{patient.gender}</span></div>
       </div>
-      <Card className="mt-6">
-        <CardHeader><CardTitle className="text-lg">Recent Visits</CardTitle></CardHeader>
-        <CardContent className="space-y-3 text-sm">
-          <div className="flex justify-between"><span>{format(new Date(), 'MMM d, yyyy')}</span><span className="text-muted-foreground">Routine Check-up</span></div>
-          <div className="flex justify-between"><span>{format(new Date(Date.now() - 86400000 * 30), 'MMM d, yyyy')}</span><span className="text-muted-foreground">Follow-up</span></div>
-          <div className="flex justify-between"><span>{format(new Date(Date.now() - 86400000 * 90), 'MMM d, yyyy')}</span><span className="text-muted-foreground">Initial Consultation</span></div>
-        </CardContent>
-      </Card>
+      <Card className="mt-6"><CardHeader><CardTitle className="text-lg">Clinical Notes</CardTitle></CardHeader><CardContent><Textarea placeholder="No notes recorded." value={notes} onChange={(e) => setNotes(e.target.value)} className="min-h-[100px]" /><Button size="sm" className="mt-2" onClick={handleSaveNotes} disabled={notesMutation.isPending}><Save className="w-4 h-4 mr-2" />{notesMutation.isPending ? 'Saving...' : 'Save Notes'}</Button></CardContent></Card>
+      <Card className="mt-6"><CardHeader><CardTitle className="text-lg">Visit History</CardTitle></CardHeader><CardContent className="space-y-4">
+        {patientVisits.length > 0 ? patientVisits.map(visit => (
+          <div key={visit.id} className="flex gap-4">
+            <div className="flex flex-col items-center"><div className="w-3 h-3 rounded-full bg-primary mt-1" /><div className="flex-1 w-px bg-border" /></div>
+            <div>
+              <p className="font-semibold">{format(new Date(visit.ts), 'MMMM d, yyyy')}</p>
+              <p className="text-sm text-muted-foreground">with {staffMap.get(visit.staffId) || 'Unknown Staff'}</p>
+              <Badge variant={visit.status === 'Completed' ? 'default' : 'secondary'} className="mt-1">{visit.status}</Badge>
+            </div>
+          </div>
+        )) : <p className="text-sm text-muted-foreground text-center py-4">No visit history found.</p>}
+      </CardContent></Card>
     </div>
   );
 }

@@ -1,6 +1,6 @@
-import { useState, useMemo } from 'react';
+import React, { useState, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Search, Download, FileText } from 'lucide-react';
+import { Search, Download, FileText, Printer } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -13,6 +13,8 @@ import type { Invoice, Patient } from '@shared/types';
 import { format } from 'date-fns';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
+import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
+import { Separator } from '@/components/ui/separator';
 const getStatusColor = (status: Invoice['status']) => {
   switch (status) {
     case 'Paid': return 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200';
@@ -21,9 +23,61 @@ const getStatusColor = (status: Invoice['status']) => {
     default: return 'bg-muted text-muted-foreground';
   }
 };
+function InvoiceSheet({ invoice, patient }: { invoice: Invoice, patient?: Patient }) {
+  const handlePrint = () => {
+    toast.info("Printing invoice...");
+    setTimeout(() => window.print(), 500);
+  };
+  return (
+    <SheetContent className="w-[400px] sm:w-[540px] printable-content">
+      <SheetHeader>
+        <SheetTitle>Invoice Details</SheetTitle>
+      </SheetHeader>
+      <div className="py-4 space-y-6">
+        <div className="flex justify-between items-center">
+          <div>
+            <h3 className="font-bold text-lg">Hospia Inc.</h3>
+            <p className="text-sm text-muted-foreground">123 Health St, Wellness City</p>
+          </div>
+          <p className="font-mono text-sm">INV-{invoice.id.split('-')[0]}</p>
+        </div>
+        <Separator />
+        <div className="grid grid-cols-2 gap-4">
+          <div>
+            <h4 className="font-semibold">Billed To</h4>
+            <p>{patient?.name || 'Loading...'}</p>
+            <p className="text-sm text-muted-foreground">{patient?.address}</p>
+            <p className="text-sm text-muted-foreground">{patient?.contact.email}</p>
+          </div>
+          <div className="text-right">
+            <h4 className="font-semibold">Invoice Date</h4>
+            <p>{format(new Date(invoice.createdAt), 'MMM d, yyyy')}</p>
+            <h4 className="font-semibold mt-2">Due Date</h4>
+            <p>{format(new Date(invoice.dueDate), 'MMM d, yyyy')}</p>
+          </div>
+        </div>
+        <Card>
+          <Table>
+            <TableHeader><TableRow><TableHead>Description</TableHead><TableHead className="text-right">Amount</TableHead></TableRow></TableHeader>
+            <TableBody><TableRow><TableCell>Consultation Fee</TableCell><TableCell className="text-right">${invoice.amount.toFixed(2)}</TableCell></TableRow></TableBody>
+          </Table>
+        </Card>
+        <div className="flex justify-end items-center">
+          <div className="text-right">
+            <p className="text-muted-foreground">Total</p>
+            <p className="text-2xl font-bold">${invoice.amount.toFixed(2)}</p>
+            <Badge variant="outline" className={cn("border mt-1", getStatusColor(invoice.status))}>{invoice.status}</Badge>
+          </div>
+        </div>
+        <Button onClick={handlePrint} className="w-full print-hide"><Printer className="w-4 h-4 mr-2" /> Print Invoice</Button>
+      </div>
+    </SheetContent>
+  );
+}
 export function BillingPage() {
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
   const { data: invoicesData, isLoading: isLoadingInvoices } = useQuery<{ items: Invoice[] }>({
     queryKey: ['invoices'],
     queryFn: () => api('/api/invoices'),
@@ -32,10 +86,10 @@ export function BillingPage() {
     queryKey: ['patients'],
     queryFn: () => api('/api/patients'),
   });
-  const patientsMap = useMemo(() => new Map(patientsData?.items.map(p => [p.id, p.name])), [patientsData]);
+  const patientsMap = useMemo(() => new Map(patientsData?.items.map(p => [p.id, p])), [patientsData]);
   const filteredInvoices = useMemo(() => {
     return invoicesData?.items.filter(invoice => {
-      const patientName = patientsMap.get(invoice.patientId) || '';
+      const patientName = patientsMap.get(invoice.patientId)?.name || '';
       return patientName.toLowerCase().includes(searchTerm.toLowerCase()) &&
              (statusFilter === 'all' || invoice.status === statusFilter);
     }) ?? [];
@@ -88,46 +142,49 @@ export function BillingPage() {
             </SelectContent>
           </Select>
         </div>
-        <Card>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Invoice ID</TableHead>
-                <TableHead>Patient</TableHead>
-                <TableHead>Amount</TableHead>
-                <TableHead>Due Date</TableHead>
-                <TableHead>Status</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {isLoading ? (
-                Array.from({ length: 5 }).map((_, i) => (
-                  <TableRow key={i}>
-                    <TableCell colSpan={5}><Skeleton className="h-8 w-full" /></TableCell>
-                  </TableRow>
-                ))
-              ) : filteredInvoices.length > 0 ? (
-                filteredInvoices.map(invoice => (
-                  <TableRow key={invoice.id}>
-                    <TableCell className="font-mono text-xs">{invoice.id.split('-')[0]}</TableCell>
-                    <TableCell>{patientsMap.get(invoice.patientId) || 'Unknown'}</TableCell>
-                    <TableCell>${invoice.amount.toFixed(2)}</TableCell>
-                    <TableCell>{format(new Date(invoice.dueDate), 'MMM d, yyyy')}</TableCell>
-                    <TableCell>
-                      <Badge variant="outline" className={cn("border", getStatusColor(invoice.status))}>{invoice.status}</Badge>
+        <Sheet open={!!selectedInvoice} onOpenChange={(open) => !open && setSelectedInvoice(null)}>
+          <Card>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Invoice ID</TableHead>
+                  <TableHead>Patient</TableHead>
+                  <TableHead>Amount</TableHead>
+                  <TableHead>Due Date</TableHead>
+                  <TableHead>Status</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {isLoading ? (
+                  Array.from({ length: 5 }).map((_, i) => (
+                    <TableRow key={i}>
+                      <TableCell colSpan={5}><Skeleton className="h-8 w-full" /></TableCell>
+                    </TableRow>
+                  ))
+                ) : filteredInvoices.length > 0 ? (
+                  filteredInvoices.map(invoice => (
+                    <TableRow key={invoice.id} onClick={() => setSelectedInvoice(invoice)} className="cursor-pointer hover:bg-muted/50">
+                      <TableCell className="font-mono text-xs">{invoice.id.split('-')[0]}</TableCell>
+                      <TableCell>{patientsMap.get(invoice.patientId)?.name || 'Unknown'}</TableCell>
+                      <TableCell>${invoice.amount.toFixed(2)}</TableCell>
+                      <TableCell>{format(new Date(invoice.dueDate), 'MMM d, yyyy')}</TableCell>
+                      <TableCell>
+                        <Badge variant="outline" className={cn("border", getStatusColor(invoice.status))}>{invoice.status}</Badge>
+                      </TableCell>
+                    </TableRow>
+                  ))
+                ) : (
+                  <TableRow>
+                    <TableCell colSpan={5} className="text-center h-24">
+                      No invoices found.
                     </TableCell>
                   </TableRow>
-                ))
-              ) : (
-                <TableRow>
-                  <TableCell colSpan={5} className="text-center h-24">
-                    No invoices found.
-                  </TableCell>
-                </TableRow>
-              )}
-            </TableBody>
-          </Table>
-        </Card>
+                )}
+              </TableBody>
+            </Table>
+          </Card>
+          {selectedInvoice && <InvoiceSheet invoice={selectedInvoice} patient={patientsMap.get(selectedInvoice.patientId)} />}
+        </Sheet>
       </div>
     </div>
   );

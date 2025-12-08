@@ -3,6 +3,7 @@ import type { Env } from './core-utils';
 import { UserEntity, ChatBoardEntity, PatientEntity, AppointmentEntity, StaffEntity, InventoryEntity, InvoiceEntity } from "./entities";
 import { ok, bad, notFound, isStr } from './core-utils';
 import type { Appointment, Patient, Staff, InventoryItem, Invoice } from "@shared/types";
+import { isWithinInterval, startOfToday, endOfToday } from 'date-fns';
 export function userRoutes(app: Hono<{ Bindings: Env }>) {
   // Ensure all entities are seeded on first request
   app.use('/api/*', async (c, next) => {
@@ -35,6 +36,16 @@ export function userRoutes(app: Hono<{ Bindings: Env }>) {
     const created = await PatientEntity.create(c.env, newPatient);
     return ok(c, created);
   });
+  app.patch('/api/patients/:id', async (c) => {
+    const id = c.req.param('id');
+    const body = await c.req.json<{ notes?: string }>();
+    if (typeof body.notes !== 'string') return bad(c, 'Notes must be a string');
+    const patientEntity = new PatientEntity(c.env, id);
+    if (!(await patientEntity.exists())) return notFound(c, 'Patient not found');
+    await patientEntity.patch({ notes: body.notes });
+    const updatedPatient = await patientEntity.getState();
+    return ok(c, updatedPatient);
+  });
   app.delete('/api/patients/:id', async (c) => {
     const deleted = await PatientEntity.delete(c.env, c.req.param('id'));
     return ok(c, { id: c.req.param('id'), deleted });
@@ -43,6 +54,15 @@ export function userRoutes(app: Hono<{ Bindings: Env }>) {
   app.get('/api/appointments', async (c) => {
     const page = await AppointmentEntity.list(c.env, c.req.query('cursor') ?? null, 100);
     return ok(c, page);
+  });
+  app.get('/api/appointments/reminders', async (c) => {
+    const allAppointments = (await AppointmentEntity.list(c.env, null, 1000)).items;
+    const todayStart = startOfToday();
+    const todayEnd = endOfToday();
+    const reminders = allAppointments.filter(a =>
+      a.status === 'Scheduled' && isWithinInterval(new Date(a.ts), { start: todayStart, end: todayEnd })
+    );
+    return ok(c, reminders);
   });
   app.get('/api/appointments/by-day/:day', async (c) => {
     const dayTimestamp = parseInt(c.req.param('day'), 10);
@@ -100,6 +120,11 @@ export function userRoutes(app: Hono<{ Bindings: Env }>) {
     if (patientId) items = items.filter(i => i.patientId === patientId);
     if (status && status !== 'all') items = items.filter(i => i.status === status);
     return ok(c, { ...page, items });
+  });
+  app.get('/api/invoices/:id', async (c) => {
+    const invoice = await new InvoiceEntity(c.env, c.req.param('id')).getState();
+    if (!invoice.id) return notFound(c, 'Invoice not found');
+    return ok(c, invoice);
   });
   // DASHBOARD STATS
   app.get('/api/stats', async (c) => {

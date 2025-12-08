@@ -1,22 +1,28 @@
 import { useQuery } from '@tanstack/react-query';
-import { AreaChart, Area, ResponsiveContainer, XAxis, Tooltip } from 'recharts';
-import { BedDouble, CalendarDays, Users, PackageCheck, ArrowUpRight } from 'lucide-react';
+import { AreaChart, Area, ResponsiveContainer, XAxis, Tooltip, PieChart, Pie, Cell, Legend } from 'recharts';
+import { BedDouble, CalendarDays, Users, PackageCheck, AlertCircle } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { api } from '@/lib/api-client';
 import type { Appointment, Patient, Staff } from '@shared/types';
-import { format, isToday } from 'date-fns';
+import { format, isToday, subDays } from 'date-fns';
+import { useRole } from '@/components/RoleToggle';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 const kpiData = [
   { name: 'Patients', icon: Users, queryKey: 'stats', dataKey: 'totalPatients', color: 'text-sky-500' },
   { name: "Today's Appts", icon: CalendarDays, queryKey: 'stats', dataKey: 'todaysAppointments', color: 'text-amber-500' },
   { name: 'Open Beds', icon: BedDouble, queryKey: 'stats', dataKey: 'openBeds', color: 'text-teal-500' },
   { name: 'Low Stock', icon: PackageCheck, queryKey: 'stats', dataKey: 'lowStockItems', color: 'text-rose-500' },
 ];
-const occupancyData = [
-  { name: 'Mon', value: 32 }, { name: 'Tue', value: 35 }, { name: 'Wed', value: 38 },
-  { name: 'Thu', value: 36 }, { name: 'Fri', value: 41 }, { name: 'Sat', value: 45 },
-  { name: 'Sun', value: 42 },
+const departmentData = [
+  { name: 'Cardiology', value: 12 }, { name: 'Neurology', value: 8 },
+  { name: 'General', value: 18 }, { name: 'Orthopedics', value: 4 },
 ];
+const COLORS = ['#0088FE', '#00C49F', '#FFBB28', '#FF8042'];
+const appointmentTrendData = Array.from({ length: 7 }).map((_, i) => ({
+  name: format(subDays(new Date(), 6 - i), 'EEE'),
+  value: 15 + Math.floor(Math.random() * 10),
+}));
 function KpiCard({ name, icon: Icon, queryKey, dataKey, color }: typeof kpiData[0]) {
   const { data, isLoading } = useQuery<{ [key: string]: number }>({
     queryKey: [queryKey],
@@ -60,7 +66,7 @@ function UpcomingAppointments() {
   const staffMap = new Map(staff?.items.map(s => [s.id, s.name]));
   const isLoading = isLoadingAppointments || isLoadingPatients || isLoadingStaff;
   return (
-    <Card className="md:col-span-2 lg:col-span-3 shadow-soft">
+    <Card className="md:col-span-2 shadow-soft">
       <CardHeader>
         <CardTitle>Upcoming Appointments</CardTitle>
       </CardHeader>
@@ -90,6 +96,7 @@ function UpcomingAppointments() {
   );
 }
 export function HomePage() {
+  const { role } = useRole();
   return (
     <div className="relative">
       <div className="absolute top-0 left-0 -z-10 h-[40rem] w-full bg-gradient-mesh opacity-20 dark:opacity-30" />
@@ -100,35 +107,49 @@ export function HomePage() {
               <h1 className="text-4xl md:text-5xl font-display font-bold">Welcome back, Dr. Reed</h1>
               <p className="text-lg text-muted-foreground mt-2">Here's a snapshot of your hospital's activity today.</p>
             </header>
+            {role === 'Clinician' && (
+              <Alert>
+                <AlertCircle className="h-4 w-4" />
+                <AlertTitle>Admin View Hidden</AlertTitle>
+                <AlertDescription>
+                  You are in Clinician mode. Switch to Admin role to see all management panels.
+                </AlertDescription>
+              </Alert>
+            )}
             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
               {kpiData.map(kpi => <KpiCard key={kpi.name} {...kpi} />)}
             </div>
-            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
               <UpcomingAppointments />
               <Card className="shadow-soft">
-                <CardHeader>
-                  <CardTitle>Bed Occupancy</CardTitle>
-                </CardHeader>
+                <CardHeader><CardTitle>Appointment Trends (7d)</CardTitle></CardHeader>
                 <CardContent>
-                  <div className="h-[160px]">
+                  <div className="h-[200px]">
                     <ResponsiveContainer width="100%" height="100%">
-                      <AreaChart data={occupancyData} margin={{ top: 5, right: 10, left: -30, bottom: 0 }}>
-                        <defs>
-                          <linearGradient id="colorUv" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="5%" stopColor="hsl(var(--primary))" stopOpacity={0.4}/>
-                            <stop offset="95%" stopColor="hsl(var(--primary))" stopOpacity={0}/>
-                          </linearGradient>
-                        </defs>
-                        <Tooltip
-                          contentStyle={{
-                            background: "hsl(var(--background))",
-                            borderColor: "hsl(var(--border))",
-                            borderRadius: "var(--radius)",
-                          }}
-                        />
+                      <AreaChart data={appointmentTrendData} margin={{ top: 5, right: 10, left: -30, bottom: 0 }}>
+                        <defs><linearGradient id="colorUv" x1="0" y1="0" x2="0" y2="1"><stop offset="5%" stopColor="hsl(var(--primary))" stopOpacity={0.4}/><stop offset="95%" stopColor="hsl(var(--primary))" stopOpacity={0}/></linearGradient></defs>
+                        <Tooltip contentStyle={{ background: "hsl(var(--background))", borderColor: "hsl(var(--border))", borderRadius: "var(--radius)" }} />
                         <XAxis dataKey="name" tickLine={false} axisLine={false} tick={{ fill: 'hsl(var(--muted-foreground))', fontSize: 12 }} />
                         <Area type="monotone" dataKey="value" stroke="hsl(var(--primary))" fillOpacity={1} fill="url(#colorUv)" />
                       </AreaChart>
+                    </ResponsiveContainer>
+                  </div>
+                </CardContent>
+              </Card>
+            </div>
+             <div className="grid gap-4 md:grid-cols-1">
+              <Card className="shadow-soft">
+                <CardHeader><CardTitle>Department Occupancy</CardTitle></CardHeader>
+                <CardContent>
+                  <div className="h-[250px] w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <PieChart>
+                        <Pie data={departmentData} cx="50%" cy="50%" labelLine={false} outerRadius={80} fill="#8884d8" dataKey="value" nameKey="name" label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}>
+                          {departmentData.map((entry, index) => (<Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />))}
+                        </Pie>
+                        <Tooltip contentStyle={{ background: "hsl(var(--background))", borderColor: "hsl(var(--border))", borderRadius: "var(--radius)" }} />
+                        <Legend />
+                      </PieChart>
                     </ResponsiveContainer>
                   </div>
                 </CardContent>
