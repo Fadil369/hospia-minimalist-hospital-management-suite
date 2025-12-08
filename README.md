@@ -1,6 +1,6 @@
 # Hospia — Minimalist Hospital Management Suite
 
-[![[cloudflarebutton]]](https://deploy.workers.cloudflare.com/?url=${repositoryUrl})
+[![[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Fadil369/hospia-minimalist-hospital-management-suite)]](https://deploy.workers.cloudflare.com/?url=${repositoryUrl})
 
 Hospia is a production-oriented hospital management single-page web application built on Cloudflare Workers with Durable Object storage. It features a beautiful, highly-polished frontend including a dashboard, patient management, appointment scheduling, staff roster, and analytics. The system emphasizes visual excellence with minimalist design, smooth interactions, and responsive layouts, while providing core workflows like patient CRUD operations, appointment conflict detection, and mock-seeded entities for demo purposes.
 
@@ -140,7 +140,7 @@ For production:
 - Monitor via Cloudflare Observability (enabled in `wrangler.jsonc`).
 - Scale: Durable Objects handle contention automatically via CAS patterns.
 
-[![[cloudflarebutton]]](https://deploy.workers.cloudflare.com/?url=${repositoryUrl})
+[![[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Fadil369/hospia-minimalist-hospital-management-suite)]](https://deploy.workers.cloudflare.com/?url=${repositoryUrl})
 
 ## License
 
