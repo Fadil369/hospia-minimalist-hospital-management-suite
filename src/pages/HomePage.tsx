@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { AreaChart, Area, ResponsiveContainer, XAxis, Tooltip } from 'recharts';
-import { BedDouble, CalendarDays, Users, PackageWarning, ArrowUpRight } from 'lucide-react';
+import { BedDouble, CalendarDays, Users, PackageCheck, ArrowUpRight } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { api } from '@/lib/api-client';
@@ -10,7 +10,7 @@ const kpiData = [
   { name: 'Patients', icon: Users, queryKey: 'stats', dataKey: 'totalPatients', color: 'text-sky-500' },
   { name: "Today's Appts", icon: CalendarDays, queryKey: 'stats', dataKey: 'todaysAppointments', color: 'text-amber-500' },
   { name: 'Open Beds', icon: BedDouble, queryKey: 'stats', dataKey: 'openBeds', color: 'text-teal-500' },
-  { name: 'Low Stock', icon: PackageWarning, queryKey: 'stats', dataKey: 'lowStockItems', color: 'text-rose-500' },
+  { name: 'Low Stock', icon: PackageCheck, queryKey: 'stats', dataKey: 'lowStockItems', color: 'text-rose-500' },
 ];
 const occupancyData = [
   { name: 'Mon', value: 32 }, { name: 'Tue', value: 35 }, { name: 'Wed', value: 38 },

@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import type { Env } from './core-utils';
 import { UserEntity, ChatBoardEntity, PatientEntity, AppointmentEntity, StaffEntity, InventoryEntity, InvoiceEntity } from "./entities";
 import { ok, bad, notFound, isStr } from './core-utils';
-import type { Appointment, Patient } from "@shared/types";
+import type { Appointment, Patient, Staff, InventoryItem, Invoice } from "@shared/types";
 export function userRoutes(app: Hono<{ Bindings: Env }>) {
   // Ensure all entities are seeded on first request
   app.use('/api/*', async (c, next) => {
@@ -59,10 +59,47 @@ export function userRoutes(app: Hono<{ Bindings: Env }>) {
     }
     return ok(c, result.appointment);
   });
+  app.post('/api/appointments/availability', async (c) => {
+    const { staffId, start, end } = await c.req.json<{ staffId: string, start: number, end: number }>();
+    if (!staffId || !start || !end) return bad(c, 'staffId, start, and end timestamps are required');
+    const availability = await AppointmentEntity.getStaffAvailability(c.env, staffId, start, end);
+    return ok(c, availability);
+  });
   // STAFF
   app.get('/api/staff', async (c) => {
-    const page = await StaffEntity.list(c.env, c.req.query('cursor') ?? null, 100);
-    return ok(c, page);
+    const { department, role } = c.req.query();
+    const page = await StaffEntity.list(c.env, null, 100);
+    let items = page.items;
+    if (department && department !== 'all') items = items.filter(s => s.department === department);
+    if (role && role !== 'all') items = items.filter(s => s.role === role);
+    return ok(c, { ...page, items });
+  });
+  app.get('/api/staff/:id/schedule', async (c) => {
+    const staffId = c.req.param('id');
+    const day = c.req.query('day');
+    if (!day) return bad(c, 'day timestamp query param is required');
+    const dayTs = parseInt(day, 10);
+    if (isNaN(dayTs)) return bad(c, 'Invalid day timestamp');
+    const schedule = await StaffEntity.getSchedule(c.env, staffId, dayTs);
+    return ok(c, schedule);
+  });
+  // INVENTORY
+  app.get('/api/inventory', async (c) => {
+    const { search, lowStock } = c.req.query();
+    const page = await InventoryEntity.list(c.env, null, 100);
+    let items = page.items;
+    if (search) items = items.filter(i => i.name.toLowerCase().includes(search.toLowerCase()));
+    if (lowStock === 'true') items = items.filter(i => i.quantity < i.lowStockThreshold);
+    return ok(c, { ...page, items });
+  });
+  // INVOICES
+  app.get('/api/invoices', async (c) => {
+    const { patientId, status } = c.req.query();
+    const page = await InvoiceEntity.list(c.env, null, 100);
+    let items = page.items;
+    if (patientId) items = items.filter(i => i.patientId === patientId);
+    if (status && status !== 'all') items = items.filter(i => i.status === status);
+    return ok(c, { ...page, items });
   });
   // DASHBOARD STATS
   app.get('/api/stats', async (c) => {
@@ -87,32 +124,19 @@ export function userRoutes(app: Hono<{ Bindings: Env }>) {
   });
   // --- Template Demo Routes (preserved) ---
   app.get('/api/test', (c) => c.json({ success: true, data: { name: 'CF Workers Demo' }}));
-  // USERS
-  app.get('/api/users', async (c) => {
-    const cq = c.req.query('cursor');
-    const lq = c.req.query('limit');
-    const page = await UserEntity.list(c.env, cq ?? null, lq ? Math.max(1, (Number(lq) | 0)) : undefined);
-    return ok(c, page);
-  });
+  app.get('/api/users', async (c) => ok(c, await UserEntity.list(c.env, c.req.query('cursor') ?? null, 10)));
   app.post('/api/users', async (c) => {
     const { name } = (await c.req.json()) as { name?: string };
     if (!name?.trim()) return bad(c, 'name required');
     return ok(c, await UserEntity.create(c.env, { id: crypto.randomUUID(), name: name.trim() }));
   });
-  // CHATS
-  app.get('/api/chats', async (c) => {
-    const cq = c.req.query('cursor');
-    const lq = c.req.query('limit');
-    const page = await ChatBoardEntity.list(c.env, cq ?? null, lq ? Math.max(1, (Number(lq) | 0)) : undefined);
-    return ok(c, page);
-  });
+  app.get('/api/chats', async (c) => ok(c, await ChatBoardEntity.list(c.env, c.req.query('cursor') ?? null, 10)));
   app.post('/api/chats', async (c) => {
     const { title } = (await c.req.json()) as { title?: string };
     if (!title?.trim()) return bad(c, 'title required');
     const created = await ChatBoardEntity.create(c.env, { id: crypto.randomUUID(), title: title.trim(), messages: [] });
     return ok(c, { id: created.id, title: created.title });
   });
-  // MESSAGES
   app.get('/api/chats/:chatId/messages', async (c) => {
     const chat = new ChatBoardEntity(c.env, c.req.param('chatId'));
     if (!await chat.exists()) return notFound(c, 'chat not found');
@@ -125,21 +149,5 @@ export function userRoutes(app: Hono<{ Bindings: Env }>) {
     const chat = new ChatBoardEntity(c.env, chatId);
     if (!await chat.exists()) return notFound(c, 'chat not found');
     return ok(c, await chat.sendMessage(userId, text.trim()));
-  });
-  // DELETE: Users
-  app.delete('/api/users/:id', async (c) => ok(c, { id: c.req.param('id'), deleted: await UserEntity.delete(c.env, c.req.param('id')) }));
-  app.post('/api/users/deleteMany', async (c) => {
-    const { ids } = (await c.req.json()) as { ids?: string[] };
-    const list = ids?.filter(isStr) ?? [];
-    if (list.length === 0) return bad(c, 'ids required');
-    return ok(c, { deletedCount: await UserEntity.deleteMany(c.env, list), ids: list });
-  });
-  // DELETE: Chats
-  app.delete('/api/chats/:id', async (c) => ok(c, { id: c.req.param('id'), deleted: await ChatBoardEntity.delete(c.env, c.req.param('id')) }));
-  app.post('/api/chats/deleteMany', async (c) => {
-    const { ids } = (await c.req.json()) as { ids?: string[] };
-    const list = ids?.filter(isStr) ?? [];
-    if (list.length === 0) return bad(c, 'ids required');
-    return ok(c, { deletedCount: await ChatBoardEntity.deleteMany(c.env, list), ids: list });
   });
 }

@@ -1,6 +1,6 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Plus } from 'lucide-react';
+import { Plus, Search, CheckCircle, XCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger, SheetFooter, SheetClose } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -12,18 +12,51 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { toast } from 'sonner';
-import { format, startOfToday, parseISO } from 'date-fns';
+import { format, startOfToday, parseISO, startOfDay, endOfDay } from 'date-fns';
+import { useDebounce } from 'react-use';
 function AddAppointmentSheet() {
   const [isOpen, setIsOpen] = useState(false);
   const queryClient = useQueryClient();
+  const [selectedStaffId, setSelectedStaffId] = useState<string | null>(null);
+  const [selectedDateTime, setSelectedDateTime] = useState<string>('');
+  const [availability, setAvailability] = useState<{ available: boolean } | null>(null);
+  const [isChecking, setIsChecking] = useState(false);
   const { data: patientsData } = useQuery<{ items: Patient[] }>({ queryKey: ['patients'], queryFn: () => api('/api/patients') });
   const { data: staffData } = useQuery<{ items: Staff[] }>({ queryKey: ['staff'], queryFn: () => api('/api/staff') });
+  const checkAvailability = async () => {
+    if (!selectedStaffId || !selectedDateTime) {
+      setAvailability(null);
+      return;
+    }
+    setIsChecking(true);
+    try {
+      const date = parseISO(selectedDateTime);
+      const start = startOfDay(date).getTime();
+      const end = endOfDay(date).getTime();
+      const res = await api<{ available: boolean, slots: number[] }>('/api/appointments/availability', {
+        method: 'POST',
+        body: JSON.stringify({ staffId: selectedStaffId, start, end }),
+      });
+      // For simplicity, we check if the day has any availability. A real app would check the specific slot.
+      const isSlotAvailable = res.slots.includes(date.getTime());
+      setAvailability({ available: isSlotAvailable });
+    } catch (error) {
+      console.error(error);
+      setAvailability(null);
+    } finally {
+      setIsChecking(false);
+    }
+  };
+  useDebounce(checkAvailability, 500, [selectedStaffId, selectedDateTime]);
   const mutation = useMutation({
     mutationFn: (newAppointment: Omit<Appointment, 'id' | 'createdAt' | 'status'>) => api('/api/appointments', { method: 'POST', body: JSON.stringify(newAppointment) }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['appointments'] });
       toast.success('Appointment scheduled successfully!');
       setIsOpen(false);
+      setSelectedStaffId(null);
+      setSelectedDateTime('');
+      setAvailability(null);
     },
     onError: (error) => {
       toast.error(`Failed to schedule: ${error.message}`);
@@ -56,7 +89,7 @@ function AddAppointmentSheet() {
   return (
     <Sheet open={isOpen} onOpenChange={setIsOpen}>
       <SheetTrigger asChild>
-        <Button className="fixed bottom-8 right-8 rounded-full w-16 h-16 shadow-lg">
+        <Button className="fixed bottom-8 right-8 rounded-full w-16 h-16 shadow-lg z-40">
           <Plus className="h-6 w-6" />
         </Button>
       </SheetTrigger>
@@ -67,21 +100,20 @@ function AddAppointmentSheet() {
         <form onSubmit={handleSubmit} className="grid gap-4 py-4">
           <div className="space-y-1">
             <Label htmlFor="patientId">Patient</Label>
-            <Select name="patientId" required>
-              <SelectTrigger><SelectValue placeholder="Select a patient" /></SelectTrigger>
-              <SelectContent>{patientsData?.items.map(p => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}</SelectContent>
-            </Select>
+            <Select name="patientId" required><SelectTrigger><SelectValue placeholder="Select a patient" /></SelectTrigger><SelectContent>{patientsData?.items.map(p => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}</SelectContent></Select>
           </div>
           <div className="space-y-1">
             <Label htmlFor="staffId">Staff</Label>
-            <Select name="staffId" required>
-              <SelectTrigger><SelectValue placeholder="Select a staff member" /></SelectTrigger>
-              <SelectContent>{staffData?.items.map(s => <SelectItem key={s.id} value={s.id}>{s.name} ({s.role})</SelectItem>)}</SelectContent>
-            </Select>
+            <Select name="staffId" onValueChange={setSelectedStaffId} required><SelectTrigger><SelectValue placeholder="Select a staff member" /></SelectTrigger><SelectContent>{staffData?.items.map(s => <SelectItem key={s.id} value={s.id}>{s.name} ({s.role})</SelectItem>)}</SelectContent></Select>
           </div>
           <div className="space-y-1">
             <Label htmlFor="datetime">Date & Time</Label>
-            <Input id="datetime" name="datetime" type="datetime-local" required />
+            <div className="flex items-center gap-2">
+              <Input id="datetime" name="datetime" type="datetime-local" onChange={e => setSelectedDateTime(e.target.value)} required />
+              {isChecking && <Skeleton className="w-5 h-5 rounded-full" />}
+              {!isChecking && availability?.available && <CheckCircle className="w-5 h-5 text-green-500" />}
+              {!isChecking && availability && !availability.available && <XCircle className="w-5 h-5 text-red-500" />}
+            </div>
           </div>
           <div className="space-y-1">
             <Label htmlFor="duration">Duration (minutes)</Label>
@@ -93,7 +125,7 @@ function AddAppointmentSheet() {
           </div>
           <SheetFooter className="mt-4">
             <SheetClose asChild><Button type="button" variant="outline">Cancel</Button></SheetClose>
-            <Button type="submit" disabled={mutation.isPending}>
+            <Button type="submit" disabled={mutation.isPending || (availability !== null && !availability.available)}>
               {mutation.isPending ? 'Scheduling...' : 'Schedule Appointment'}
             </Button>
           </SheetFooter>
@@ -103,13 +135,22 @@ function AddAppointmentSheet() {
   );
 }
 export function AppointmentsPage() {
-  const { data, isLoading } = useQuery<{ items: Appointment[] }>({
-    queryKey: ['appointments'],
-    queryFn: () => api('/api/appointments'),
-  });
+  const [searchTerm, setSearchTerm] = useState('');
+  const { data, isLoading } = useQuery<{ items: Appointment[] }>({ queryKey: ['appointments'], queryFn: () => api('/api/appointments') });
+  const { data: patientsData } = useQuery<{ items: Patient[] }>({ queryKey: ['patients'], queryFn: () => api('/api/patients') });
+  const { data: staffData } = useQuery<{ items: Staff[] }>({ queryKey: ['staff'], queryFn: () => api('/api/staff') });
+  const patientsMap = useMemo(() => new Map(patientsData?.items.map(p => [p.id, p.name])), [patientsData]);
+  const staffMap = useMemo(() => new Map(staffData?.items.map(s => [s.id, s.name])), [staffData]);
+  const filteredAppointments = useMemo(() => {
+    if (!data) return [];
+    return data.items.filter(appt => {
+      const patientName = patientsMap.get(appt.patientId) || '';
+      const staffName = staffMap.get(appt.staffId) || '';
+      return patientName.toLowerCase().includes(searchTerm.toLowerCase()) || staffName.toLowerCase().includes(searchTerm.toLowerCase());
+    });
+  }, [data, searchTerm, patientsMap, staffMap]);
   const groupedAppointments = useMemo(() => {
-    if (!data) return {};
-    return data.items
+    return filteredAppointments
       .sort((a, b) => a.ts - b.ts)
       .reduce((acc, appt) => {
         const dateKey = format(new Date(appt.ts), 'yyyy-MM-dd');
@@ -117,45 +158,35 @@ export function AppointmentsPage() {
         acc[dateKey].push(appt);
         return acc;
       }, {} as Record<string, Appointment[]>);
-  }, [data]);
+  }, [filteredAppointments]);
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
       <div className="py-8 md:py-10 lg:py-12">
-        <div className="flex justify-between items-center mb-8">
-          <div>
-            <h1 className="text-3xl font-bold">Appointments</h1>
-            <p className="text-muted-foreground">View and manage all scheduled appointments.</p>
-          </div>
+        <header className="mb-8">
+          <h1 className="text-3xl font-bold">Appointments</h1>
+          <p className="text-muted-foreground">View and manage all scheduled appointments.</p>
+        </header>
+        <div className="relative mb-6">
+          <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+          <Input type="search" placeholder="Search by patient or staff name..." className="pl-8 w-full" value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} />
         </div>
         <div className="space-y-8">
           {isLoading ? (
             Array.from({ length: 3 }).map((_, i) => (
-              <div key={i} className="space-y-4">
-                <Skeleton className="h-8 w-48" />
-                <div className="space-y-2">
-                  <Skeleton className="h-20 w-full" />
-                  <Skeleton className="h-20 w-full" />
-                </div>
-              </div>
+              <div key={i} className="space-y-4"><Skeleton className="h-8 w-48" /><div className="space-y-2"><Skeleton className="h-20 w-full" /><Skeleton className="h-20 w-full" /></div></div>
             ))
           ) : Object.keys(groupedAppointments).length > 0 ? (
             Object.entries(groupedAppointments).map(([date, appointments]) => (
               <div key={date}>
                 <h2 className="text-xl font-semibold mb-4">
                   {format(parseISO(date), 'eeee, MMMM d')}
-                  {format(parseISO(date), 'yyyy-MM-dd') === format(startOfToday(), 'yyyy-MM-dd') && (
-                    <span className="text-sm font-normal text-primary ml-2">Today</span>
-                  )}
+                  {format(parseISO(date), 'yyyy-MM-dd') === format(startOfToday(), 'yyyy-MM-dd') && (<span className="text-sm font-normal text-primary ml-2">Today</span>)}
                 </h2>
-                <div className="space-y-3">
-                  {appointments.map(appt => <AppointmentCard key={appt.id} appointment={appt} />)}
-                </div>
+                <div className="space-y-3">{appointments.map(appt => <AppointmentCard key={appt.id} appointment={appt} />)}</div>
               </div>
             ))
           ) : (
-            <div className="text-center py-12">
-              <p className="text-muted-foreground">No appointments scheduled.</p>
-            </div>
+            <div className="text-center py-12"><p className="text-muted-foreground">No appointments found.</p></div>
           )}
         </div>
         <AddAppointmentSheet />
