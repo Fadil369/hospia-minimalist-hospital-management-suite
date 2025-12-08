@@ -1,6 +1,6 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Search, Download, FileText, Printer } from 'lucide-react';
+import { Search, Download, Printer } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -13,8 +13,9 @@ import type { Invoice, Patient } from '@shared/types';
 import { format } from 'date-fns';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
-import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Separator } from '@/components/ui/separator';
+import { motion } from 'framer-motion';
 const getStatusColor = (status: Invoice['status']) => {
   switch (status) {
     case 'Paid': return 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200';
@@ -25,7 +26,7 @@ const getStatusColor = (status: Invoice['status']) => {
 };
 function InvoiceSheet({ invoice, patient }: { invoice: Invoice, patient?: Patient }) {
   const handlePrint = () => {
-    toast.info("Printing invoice...");
+    toast.info("Preparing invoice for printing...");
     setTimeout(() => window.print(), 500);
   };
   return (
@@ -86,6 +87,14 @@ export function BillingPage() {
     queryKey: ['patients'],
     queryFn: () => api('/api/patients'),
   });
+  useEffect(() => {
+    const handleStorageChange = () => {
+      setSearchTerm(localStorage.getItem('globalSearch') || '');
+    };
+    handleStorageChange();
+    window.addEventListener('storage', handleStorageChange);
+    return () => window.removeEventListener('storage', handleStorageChange);
+  }, []);
   const patientsMap = useMemo(() => new Map(patientsData?.items.map(p => [p.id, p])), [patientsData]);
   const filteredInvoices = useMemo(() => {
     return invoicesData?.items.filter(invoice => {
@@ -99,6 +108,22 @@ export function BillingPage() {
       .filter(i => i.status === 'Unpaid' || i.status === 'Overdue')
       .reduce((sum, i) => sum + i.amount, 0) ?? 0;
   }, [invoicesData]);
+  const exportToCsv = () => {
+    const headers = "Invoice ID,Patient Name,Amount,Due Date,Status,Created At\n";
+    const csvContent = filteredInvoices.map(i => {
+      const patientName = patientsMap.get(i.patientId)?.name || 'N/A';
+      return `"${i.id}","${patientName}","${i.amount.toFixed(2)}","${i.dueDate}","${i.status}","${new Date(i.createdAt).toISOString()}"`;
+    }).join("\n");
+    const blob = new Blob([headers + csvContent], { type: 'text/csv;charset=utf-8;' });
+    const link = document.createElement("a");
+    const url = URL.createObjectURL(blob);
+    link.setAttribute("href", url);
+    link.setAttribute("download", `invoices_${new Date().toISOString().split('T')[0]}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    toast.success("Invoices data exported successfully.");
+  };
   const isLoading = isLoadingInvoices || isLoadingPatients;
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -108,7 +133,7 @@ export function BillingPage() {
             <h1 className="text-3xl font-bold">Billing</h1>
             <p className="text-muted-foreground">Manage patient invoices and payments.</p>
           </div>
-          <Button variant="outline" onClick={() => toast.info('Exporting invoices...')}>
+          <Button variant="outline" onClick={exportToCsv} disabled={filteredInvoices.length === 0}>
             <Download className="mr-2 h-4 w-4" /> Export All
           </Button>
         </header>
@@ -154,7 +179,7 @@ export function BillingPage() {
                   <TableHead>Status</TableHead>
                 </TableRow>
               </TableHeader>
-              <TableBody>
+              <motion.tbody initial="hidden" animate="show" variants={{ show: { transition: { staggerChildren: 0.05 } } }}>
                 {isLoading ? (
                   Array.from({ length: 5 }).map((_, i) => (
                     <TableRow key={i}>
@@ -163,7 +188,13 @@ export function BillingPage() {
                   ))
                 ) : filteredInvoices.length > 0 ? (
                   filteredInvoices.map(invoice => (
-                    <TableRow key={invoice.id} onClick={() => setSelectedInvoice(invoice)} className="cursor-pointer hover:bg-muted/50">
+                    <motion.tr
+                      key={invoice.id}
+                      onClick={() => setSelectedInvoice(invoice)}
+                      className="cursor-pointer hover:bg-muted/50"
+                      variants={{ hidden: { opacity: 0, y: 10 }, show: { opacity: 1, y: 0 } }}
+                      whileHover={{ y: -2 }}
+                    >
                       <TableCell className="font-mono text-xs">{invoice.id.split('-')[0]}</TableCell>
                       <TableCell>{patientsMap.get(invoice.patientId)?.name || 'Unknown'}</TableCell>
                       <TableCell>${invoice.amount.toFixed(2)}</TableCell>
@@ -171,7 +202,7 @@ export function BillingPage() {
                       <TableCell>
                         <Badge variant="outline" className={cn("border", getStatusColor(invoice.status))}>{invoice.status}</Badge>
                       </TableCell>
-                    </TableRow>
+                    </motion.tr>
                   ))
                 ) : (
                   <TableRow>
@@ -180,7 +211,7 @@ export function BillingPage() {
                     </TableCell>
                   </TableRow>
                 )}
-              </TableBody>
+              </motion.tbody>
             </Table>
           </Card>
           {selectedInvoice && <InvoiceSheet invoice={selectedInvoice} patient={patientsMap.get(selectedInvoice.patientId)} />}
